@@ -79,3 +79,7 @@ Si la ruta del proyecto es muy larga, define `CARGO_TARGET_DIR` con una corta.
 
 Pruebas: `cargo test`, y con hyprwin cerrado `cargo build` + `cargo run --example e2e`, que abre
 ventanas propias y pulsa los atajos de verdad.
+
+## Licencia
+
+[MIT](LICENSE)
