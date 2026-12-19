@@ -10,7 +10,7 @@ impl Wm {
         if s != SCRATCH { self.cur_mon = self.mon_of(s) }
         self.ws[s].last = Some(w);
         if let Some(l) = self.ws[s].tree.leaf_mut(w) { if let Some(i) = l.wins.iter().position(|x| *x == w) { l.active = i } }
-        tray::workspace(self.mons[self.cur_mon].ws + 1);
+        tray::workspace(wsid::local(self.mons[self.cur_mon].ws) + 1);
     }
     pub(super) fn focus(&mut self, w: Win) { self.set_focus(w); self.activate(w); tray::settle_soon() }
     pub(super) fn activate(&mut self, w: Win) { self.want = Some((w, 3)); self.want_desktop = 0; win::activate(w) }
@@ -34,6 +34,14 @@ impl Wm {
         self.want = Some((w, n - 1));
         tray::settle_soon();
     }
+    /// Hace activo un monitor sin ventanas: quita el foco a la ventana del otro.
+    pub(super) fn enter_monitor(&mut self, m: usize) {
+        if let Some(old) = self.active() { win::border(old, self.cfg.inactive) }
+        self.focused = None;
+        self.cur_mon = m;
+        tray::workspace(wsid::local(self.mons[m].ws) + 1);
+        self.update_bar();
+    }
     /// Elige qué ventana recibe el foco en un workspace; se aplica dentro de `apply`.
     pub(super) fn focus_ws(&mut self, s: usize) {
         let ws = &self.ws[s];
@@ -56,7 +64,11 @@ impl Wm {
     }
 
     pub(super) fn hovered(&mut self) {
-        let w = win::at_point(win::cursor());
+        let p = win::cursor();
+        let w = win::at_point(p);
+        // Sobre un monitor vacío no hay ventana que enfocar, pero los atajos deben ir a él.
+        let m = self.mon_at(p);
+        if m != self.cur_mon && !self.scratch && !self.info.contains_key(&w) && self.ws[self.mons[m].ws].empty() { self.enter_monitor(m) }
         if w == self.hover { return }
         self.hover = w;
         // Entre ventanas sueltas, enfocar las trae al frente: hacerlo al pasar el ratón sería un baile.

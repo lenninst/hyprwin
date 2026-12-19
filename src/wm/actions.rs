@@ -49,13 +49,8 @@ impl Wm {
                 self.apply();
             }
             "movecurrentworkspacetomonitor" => if let Some(d) = dir(arg) { self.move_ws_to_monitor(d) },
-            "focusmonitor" => {
-                let n = self.mons.len() as i32;
-                self.cur_mon = (self.cur_mon as i32 + arg.trim().parse::<i32>().unwrap_or(1)).rem_euclid(n) as usize;
-                self.scratch = false;
-                self.focus_ws(self.mons[self.cur_mon].ws);
-                self.apply();
-            }
+            "focusmonitor" => if let Some(m) = self.target_mon(if arg.trim().is_empty() { "+1" } else { arg }) { self.focus_monitor(m) },
+            "movewindowtomonitor" => if let (Some(w), Some(m)) = (active, self.target_mon(arg)) { self.move_to_monitor(w, m, None) },
             "cyclenext" => {
                 let ws = &self.ws[s];
                 let v: Vec<Win> = ws.tree.layout(self.area(s)).iter().map(|x| x.0).chain(ws.floating.iter().copied()).collect();
@@ -63,25 +58,39 @@ impl Wm {
                 let i = active.and_then(|w| v.iter().position(|x| *x == w)).unwrap_or(0);
                 self.focus(v[(i + if arg == "prev" { v.len() - 1 } else { 1 }) % v.len()]);
             }
-            "movefocus" | "swapwindow" | "moveintogroup" => {
+            // `movewindow, mon:X`: lleva la ventana a otro monitor (X: l/r/u/d, +1/-1 o su número).
+            "movewindow" if arg.trim().starts_with("mon:") => {
+                if let (Some(w), Some(m)) = (active, self.target_mon(&arg.trim()[4..])) { self.move_to_monitor(w, m, None) }
+            }
+            "movefocus" | "swapwindow" | "movewindow" | "moveintogroup" => {
                 let Some(d) = dir(arg) else { return };
                 let all = self.rects();
-                let Some(w) = active else { if cmd == "movefocus" { if let Some(x) = all.first() { self.focus(x.0) } } return };
+                let Some(w) = active else {
+                    // Workspace vacío: el foco salta al monitor de al lado, tenga o no ventanas.
+                    if cmd == "movefocus" {
+                        match self.mon_toward(self.cur_mon, d) { Some(m) => self.focus_monitor(m), None => if let Some(x) = all.first() { self.focus(x.0) } }
+                    }
+                    return;
+                };
                 let Some(r) = all.iter().find(|x| x.0 == w).map(|x| x.1) else { return };
-                let Some(n) = neighbor(r, d, &all) else { return };
-                let (a, b) = (self.info[&w].ws, self.info[&n].ws);
+                let a = self.info[&w].ws;
+                let Some(n) = neighbor(r, d, &all) else {
+                    // Nada en esa dirección en este monitor: pasar al monitor vecino aunque esté vacío.
+                    let Some(m) = self.mon_toward(self.mon_of(a), d) else { return };
+                    match cmd {
+                        "movefocus" => self.focus_monitor(m),
+                        "swapwindow" | "movewindow" => self.move_to_monitor(w, m, None),
+                        _ => {}
+                    }
+                    return;
+                };
+                let b = self.info[&n].ws;
                 let tiled = !self.info[&w].floating && !self.info[&n].floating;
                 match cmd {
                     "movefocus" => self.focus(n),
-                    "swapwindow" if tiled && a == b => { self.ws[a].tree.swap(w, n); self.apply() }
-                    "swapwindow" if tiled => {
-                        // Entre monitores: la ventana pasa al workspace vecino, junto a la de ese borde.
-                        self.detach(w);
-                        self.ws[b].last = Some(n);
-                        self.attach(w, b, None);
-                        self.set_focus(w);
-                        self.apply();
-                    }
+                    "swapwindow" | "movewindow" if tiled && a == b => { self.ws[a].tree.swap(w, n); self.apply() }
+                    // Entre monitores: la ventana pasa al workspace vecino, junto a la de ese borde.
+                    "swapwindow" | "movewindow" if a != b => self.move_to_monitor(w, self.mon_of(b), Some(n)),
                     "moveintogroup" if tiled && self.ws[b].tree.leaf(n).is_some_and(|l| l.group) => {
                         self.detach(w);
                         self.ws[b].last = Some(n);
@@ -128,7 +137,7 @@ impl Wm {
             },
             // "next", "dwindle", "grid" o "float"; la barra añade el número de su workspace.
             "windowstyle" => {
-                let s = arg.split_whitespace().find_map(|x| x.parse::<usize>().ok()).filter(|n| *n < SCRATCH).unwrap_or(s);
+                let s = arg.split_whitespace().find_map(|x| x.parse::<usize>().ok()).filter(|n| *n < self.ws.list.len()).unwrap_or(s);
                 let style = match arg.split_whitespace().next() { Some("dwindle") => Style::Dwindle, Some("grid") => Style::Grid, Some("float") => Style::Float, _ => self.ws[s].style.next() };
                 self.set_style(s, style);
             }
@@ -156,7 +165,8 @@ impl Wm {
                 if !self.cfg.launcher { return input::send_combo(config::CTRL, 0x1B, false) }
                 // Un reintento de foco pendiente se lo quitaría al panel.
                 (self.want, self.want_desktop) = (None, 0);
-                launcher::toggle(self.mons[self.cur_mon].full);
+                // En el monitor que tiene el ratón.
+                launcher::toggle(self.mons[self.mon_at(win::cursor())].full);
             }
             "minimize" => if let Some(w) = active { win::minimize(w) },
             "toggletitlebars" => {
@@ -188,7 +198,7 @@ impl Wm {
                 if self.cfg.errors.is_empty() { tray::notify("hyprwin", "Configuración recargada") }
             }
             "sysmenu" => {
-                let c = self.mons[self.cur_mon].full.center();
+                let c = self.mons[self.mon_at(win::cursor())].full.center();
                 let before = win::foreground();
                 if !tray::system_menu(c) { win::activate(before) }
             }

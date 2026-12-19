@@ -29,6 +29,8 @@ impl Wm {
             if !own_full {
                 match r {
                     Some(r) => {
+                        // Ventana nueva aún sin pintar: tapar su sitio antes de llevarla, o se vería en blanco allí.
+                        if i.reveal.is_some() && i.target != Some(*r) { if let Some(v) = self.covers.get_mut(w) { v.push(Cover::new(*r)) } }
                         i.target = Some(*r);
                         if win::rect(*w) != *r { win::place(*w, *r, (is_top != *top).then_some(*top)) } else if is_top != *top { win::set_top(*w, *top) }
                     }
@@ -49,7 +51,7 @@ impl Wm {
         for w in &hide { self.hidden.insert(*w, Instant::now()); }
         self.save_hidden();
         for w in hide { win::show(w, false) }
-        tray::workspace(self.mons[self.cur_mon].ws + 1);
+        tray::workspace(wsid::local(self.mons[self.cur_mon].ws) + 1);
         self.update_bar();
         tray::settle_soon();
     }
@@ -61,13 +63,24 @@ impl Wm {
         let text: String = v.iter().map(|w| format!("{w} {}\n", win::pid(*w))).collect();
         let text = self.bare.iter().fold(text, |t, (w, st)| t + &format!("frame {w} {} {st}\n", win::pid(*w)));
         let text = self.areas.iter().fold(text, |t, (_, a)| t + &format!("area {} {} {} {}\n", a.x, a.y, a.w, a.h));
+        let text = self.info.iter().filter(|(_, i)| i.reveal.is_some()).fold(text, |t, (w, _)| t + &format!("alpha {w} {}\n", win::pid(*w)));
         if let Err(e) = std::fs::write(config::dir().join("hidden.txt"), text) { win::log(format!("no pude guardar hidden.txt: {e}")) }
     }
 
     /// Segunda pasada: algunas apps ajustan su tamaño tarde (DPI, restaurar maximizado).
+    /// Muestra las ventanas nuevas que ya tuvieron tiempo de colocarse y pintarse. `all`: todas ya.
+    pub(super) fn reveal(&mut self, all: bool) {
+        let mut waiting = false;
+        for (w, i) in self.info.iter_mut() {
+            let Some(t) = i.reveal else { continue };
+            if all || t.elapsed() >= REVEAL { i.reveal = None; win::alpha(*w, None); self.covers.remove(w); } else { waiting = true }
+        }
+        if waiting { tray::settle_soon() }
+    }
     pub(super) fn settle(&mut self) {
         if self.drag.is_some() { return }
         self.check_focus();
+        self.reveal(false);
         let shown = self.shown();
         for (w, i) in &self.info {
             if let Some(t) = i.target.filter(|_| shown.contains(&i.ws)) { if win::rect(*w) != t { win::place(*w, t, None) } }

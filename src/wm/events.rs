@@ -41,6 +41,12 @@ impl Wm {
             EVENT_SYSTEM_FOREGROUND => {
                 let fg = win::foreground();
                 if self.want.is_some_and(|x| x.0 == fg) { self.want = None }
+                // Clic en el escritorio de otro monitor: ese pasa a ser el activo.
+                // Si el escritorio lo enfocamos nosotros (workspace vacío), el ratón no cuenta.
+                if self.want_desktop == 0 && ["Progman", "WorkerW"].contains(&win::class(fg).as_str()) {
+                    let m = self.mon_at(win::cursor());
+                    if m != self.cur_mon && !self.scratch { self.enter_monitor(m) }
+                }
                 if !self.info.contains_key(&fg) { self.manage(fg, false) }
                 else if let Some(t) = self.hidden.get(&fg) { if t.elapsed() > Duration::from_millis(500) && win::visible(fg) { self.goto(fg) } }
                 else if self.focused != Some(fg) { self.set_focus(fg) }

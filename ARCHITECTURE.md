@@ -18,7 +18,7 @@ src/
 │   ├── layout.rs      `apply()`: lleva el estado a las ventanas reales.
 │   ├── workspaces.rs  Cambiar de workspace, mover entre monitores.
 │   └── taskbar.rs     Barra propia, ocultar la de Windows y sus menús.
-├── ui/                Ventanas que pintamos: `bar`, `launcher`, `glass`.
+├── ui/                Ventanas que pintamos: `bar`, `launcher`, `glass`, `cover` (tapa de ventanas nuevas).
 ├── services/          Hilos con estado propio: `audio`, `apps` (apps instaladas).
 ├── platform/          Win32: `win` (ventanas), `input` (hooks), `tray`, `systray`.
 └── domain/            Lógica pura y testeable: `tree` (tiling), `config` (parser).

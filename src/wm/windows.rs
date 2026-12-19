@@ -15,7 +15,14 @@ impl Wm {
         if self.only_class.as_ref().is_some_and(|c| c.to_lowercase() != class) { return None }
         let r = win::raw_rect(w);
         if r.w <= 1 || r.h <= 1 { return None }
-        let mut float = st & WS_THICKFRAME == 0;
+        // Diálogos, avisos, instaladores y ventanas secundarias flotan en vez de ocupar un hueco del tiling:
+        // sin borde redimensionable, sin botón de maximizar, con marco de diálogo o dependientes de otra ventana.
+        let dialog = class == "#32770" || ex & WS_EX_DLGMODALFRAME != 0 || win::owned(w) || st & WS_MAXIMIZEBOX == 0;
+        // Y las pequeñas, por el tamaño con el que se abrieron (no el de su hueco si ya estuvieron colocadas).
+        let size = self.origs.get(&w).map_or(r, |o| o.0);
+        let area = self.mons[self.mon_at(size.center())].work;
+        let small = size.w * 5 < area.w * 2 && size.h * 2 < area.h;
+        let mut float = st & WS_THICKFRAME == 0 || dialog || small;
         match self.rule(w, &title, &class, &["float", "tile", "ignore"]).as_deref() {
             Some("ignore") => return None,
             Some("float") => float = true,
@@ -32,19 +39,55 @@ impl Wm {
         }).map(|r| r.action.clone())
     }
 
+    /// Permiso de administrador (UAC) aplazado. Si quien lo pide no está en primer plano, Windows no oscurece
+    /// la pantalla: deja un botón parpadeante en la barra de tareas, que con la nuestra no se ve. Activar esa
+    /// ventana hace que Windows muestre ya el aviso. Devuelve si `w` es una de ellas.
+    pub(super) fn elevation_prompt(&mut self, w: Win) -> bool {
+        const CLASSES: [&str; 2] = ["$$$Secure UAP Dummy Window Class For Interim Dialog", "Credential Dialog Xaml Host"];
+        if !CLASSES.contains(&win::class(w).as_str()) { return false }
+        // Una sola vez por ventana: el barrido periódico no debe robar el foco una y otra vez.
+        if win::visible(w) && self.refused.insert(w) {
+            win::log(format!("{} aviso de administrador aplazado: lo muestro", tray::now()));
+            win::restore(w);
+        }
+        true
+    }
+
     pub(super) fn manage(&mut self, w: Win, initial: bool) {
-        if self.info.contains_key(&w) { return }
+        if self.info.contains_key(&w) || self.elevation_prompt(w) { return }
         let Some(floating) = self.classify(w) else { return };
+        // Cuanto antes: muchas apps (Alacritty, por ejemplo) se muestran en blanco antes de su primer fotograma.
+        // Las que ya son translúcidas por su cuenta no se tocan, porque quitarles el estilo las rompería.
+        let fade = !initial && !self.origs.contains_key(&w) && win::ex_style(w) & WS_EX_LAYERED == 0;
+        if fade {
+            // Primero la tapa, que aparece al instante; ocultarla espera a que la app atienda el mensaje.
+            self.covers.insert(w, vec![Cover::new(win::raw_rect(w))]);
+            win::alpha(w, Some(0));
+        }
         let ruled = self.rule(w, &win::title(w).to_lowercase(), &win::class(w).to_lowercase(), &["workspace"])
-            .and_then(|a| a[9..].trim().parse::<usize>().ok()).filter(|n| (1..=SCRATCH).contains(n)).map(|n| n - 1);
+            .and_then(|a| a[9..].trim().parse::<usize>().ok()).filter(|n| (1..=PER).contains(n)).map(|n| n - 1);
         let orig = win::rect(w);
-        let s = ruled.unwrap_or_else(|| if initial { self.mons[self.mon_at(orig.center())].ws } else { self.cur() });
+        // Al arrancar, y al volver de minimizada, cada ventana se queda en el monitor donde está;
+        // las nuevas se abren en el monitor que tiene el ratón.
+        let new = !initial && !self.origs.contains_key(&w);
+        let m = if new { self.mon_at(win::cursor()) } else { self.mon_at(orig.center()) };
+        let s = match ruled {
+            Some(n) => self.ws_on(m, n),
+            None if self.scratch && self.mon_of(SCRATCH) == m && !initial => SCRATCH,
+            None => self.mons[m].ws,
+        };
         // El tamaño original es el de la primera vez: minimizar y restaurar no debe cambiarlo.
         let (orig, was_zoomed) = *self.origs.entry(w).or_insert((orig, win::zoomed(w)));
         self.info.insert(w, Info { auto: false, free: None, ws: s, floating, pinned: false, top: false, alpha: false, orig, was_zoomed,
-            frect: None, target: None, shown: Instant::now() });
+            frect: None, target: None, shown: Instant::now(), reveal: fade.then(Instant::now) });
         self.ws[s].full = None;
         self.attach(w, s, None);
+        // Una flotante que la app abrió en otro monitor se centra en el suyo.
+        if new && floating && self.mon_at(orig.center()) != m {
+            let a = self.work(s);
+            let (fw, fh) = (orig.w.min(a.w), orig.h.min(a.h));
+            win::place(w, Rect { x: a.x + (a.w - fw) / 2, y: a.y + (a.h - fh) / 2, w: fw, h: fh }, None);
+        }
         win::border(w, self.cfg.inactive);
         if initial { return }
         if self.shown().contains(&s) { self.pending = Focus::Win(w); self.set_focus(w); self.apply() } else { self.switch(s) }
@@ -53,6 +96,9 @@ impl Wm {
     pub(super) fn unmanage(&mut self, w: Win) {
         if !self.info.contains_key(&w) { return }
         let s = self.info[&w].ws;
+        // Si deja de estar gestionada antes de mostrarse, que no se quede invisible.
+        if self.info[&w].reveal.is_some() && win::exists(w) { win::alpha(w, None) }
+        self.covers.remove(&w);
         self.detach(w);
         self.info.remove(&w);
         self.hidden.remove(&w);

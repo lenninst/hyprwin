@@ -105,10 +105,11 @@ impl Wm {
 
     pub(super) fn update_bar(&mut self) {
         if self.bars.is_empty() { return }
-        let groups: Vec<Vec<Win>> = self.ws[..SCRATCH].iter().map(|ws| ws.tree.layout(Rect::default()).iter().map(|x| x.0).chain(ws.floating.iter().copied()).collect()).collect();
+        // Por id de workspace: cada barra pinta solo el bloque de su monitor.
+        let groups: Vec<Vec<Win>> = (0..self.ws.list.len()).map(|s| self.members(s)).collect();
         let apps = groups.into_iter().map(|g| g.into_iter().map(|w| (w, self.icon(w))).collect()).collect();
         let minimized = self.minimized.clone().into_iter().map(|w| (w, self.icon(w))).collect();
-        let styles = self.ws[..SCRATCH].iter().map(|w| w.style).collect();
+        let styles = self.ws.list.iter().map(|w| w.style).collect();
         let d = bar::Data { styles, apps, minimized, focused: self.focused.unwrap_or(0), ..Default::default() };
         bar::set(d);
         let fg = win::foreground();

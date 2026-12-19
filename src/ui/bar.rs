@@ -1,5 +1,5 @@
 //! Barra superior: workspaces con sus apps, isla de audio y reloj, bandeja y estado. Una por monitor.
-use crate::{app::{push, Ev}, domain::tree::{Rect, Style, Win}, platform::{input, systray::{self, Click}, win::wide}, services::audio::{self, Media}, ui::glass};
+use crate::{app::{push, Ev}, domain::{tree::{Rect, Style, Win}, workspace}, platform::{input, systray::{self, Click}, win::wide}, services::audio::{self, Media}, ui::glass};
 use std::{collections::HashMap, mem::{size_of, zeroed}, ptr::{null, null_mut}, result::Result::Ok, sync::{atomic::{AtomicI32, Ordering::Relaxed}, LazyLock, Mutex, Once}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, System::{LibraryLoader::GetModuleHandleW, Power::*, SystemInformation::GetLocalTime},
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*}};
@@ -14,6 +14,8 @@ const DIM: u32 = 0x8C94B8;
 const CYAN: u32 = 0x33CCFF;
 const GREEN: u32 = 0x00FF99;
 const RED: u32 = 0xF7768E;
+/// Lavanda del logo (botón de inicio).
+const LOGO: u32 = 0xB4BEFE;
 const HEIGHT: i32 = 26;
 
 pub static FONT: AtomicI32 = AtomicI32::new(12);
@@ -43,6 +45,13 @@ impl Drop for Bar {
 }
 
 fn scale(w: HWND, n: i32) -> i32 { n * unsafe { GetDpiForWindow(w) }.max(96) as i32 / 96 }
+/// Pasa un píxel ARGB a escala de grises y baja su opacidad.
+fn monochrome(p: u32) -> u32 {
+    let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
+    let l = (r * 299 + g * 587 + b * 114) / 1000;
+    let a = (p >> 24) * 3 / 4;
+    a << 24 | l << 16 | l << 8 | l
+}
 fn to_rect(r: Rect) -> RECT { RECT { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h } }
 
 /// Arranca GDI+ la primera vez.
@@ -179,15 +188,19 @@ impl Painter {
         bi.bmiHeader.biBitCount = 32;
         SetDIBitsToDevice(self.dc, 0, 0, r.w as u32, r.h as u32, 0, 0, 0, r.h as u32, px.as_ptr() as *const _, &bi, DIB_RGB_COLORS);
     }
-    unsafe fn ring(&self, r: Rect, thick: i32) {
-        let area = RectF { X: r.x as f32 - 1.0, Y: r.y as f32 - 1.0, Width: r.w as f32 + 2.0, Height: r.h as f32 + 2.0 };
-        let (mut brush, mut pen): (*mut GpLineGradient, *mut GpPen) = (null_mut(), null_mut());
-        GdipCreateLineBrushFromRect(&area, 0xFF00_0000 | CYAN, 0xFF00_0000 | GREEN, LinearGradientModeHorizontal, WrapModeTileFlipXY, &mut brush);
-        let t = thick as f32;
-        GdipCreatePen2(brush as *mut GpBrush, t, UnitPixel, &mut pen);
-        GdipDrawEllipse(self.g, pen, r.x as f32 + t / 2.0, r.y as f32 + t / 2.0, r.w as f32 - t - 1.0, r.h as f32 - t - 1.0);
-        GdipDeletePen(pen);
-        GdipDeleteBrush(brush as *mut GpBrush);
+    /// Logo: cuadrado lavanda con las esquinas redondeadas.
+    unsafe fn logo(&self, r: Rect) {
+        let (x, y, w, h) = (r.x as f32, r.y as f32, r.w as f32, r.h as f32);
+        let d = (w.min(h) * 0.55).max(2.0);
+        let mut path: *mut GpPath = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        for (px, py, start) in [(x, y, 180.0), (x + w - d, y, 270.0), (x + w - d, y + h - d, 0.0), (x, y + h - d, 90.0)] { GdipAddPathArc(path, px, py, d, d, start, 90.0); }
+        GdipClosePathFigure(path);
+        let mut body: *mut GpSolidFill = null_mut();
+        GdipCreateSolidFill(0xFF00_0000 | LOGO, &mut body);
+        GdipFillPath(self.g, body as *mut GpBrush, path);
+        GdipDeleteBrush(body as *mut GpBrush);
+        GdipDeletePath(path);
         GdipFlush(self.g, FlushIntentionSync);
     }
     unsafe fn write(&self, s: &str, r: Rect, c: u32, f: HFONT) {
@@ -203,15 +216,16 @@ impl Painter {
         SelectObject(self.dc, old);
         r.right
     }
-    unsafe fn icon(&self, h: isize, cell: Rect) { self.icon_at(h, cell, ICON.load(Relaxed)) }
-    unsafe fn icon_at(&self, h: isize, cell: Rect, size: i32) {
-        if h == 0 { return self.write("\u{E737}", cell, FG, self.glyph) }
+    unsafe fn icon(&self, h: isize, cell: Rect) { self.icon_at(h, cell, ICON.load(Relaxed), false) }
+    /// `gray`: en gris y algo apagado, para las ventanas minimizadas.
+    unsafe fn icon_at(&self, h: isize, cell: Rect, size: i32, gray: bool) {
+        if h == 0 { return self.write("\u{E737}", cell, if gray { DIM } else { FG }, self.glyph) }
         let n = self.s(size);
         let (x, y) = (cell.x + (cell.w - n) / 2, cell.y + (cell.h - n) / 2);
-        if !self.smooth(h as HICON, x, y, n) { DrawIconEx(self.dc, x, y, h as HICON, n, n, 0, null_mut(), DI_NORMAL); }
+        if !self.smooth(h as HICON, x, y, n, gray) && !gray { DrawIconEx(self.dc, x, y, h as HICON, n, n, 0, null_mut(), DI_NORMAL); }
     }
     /// Reduce el icono con buena calidad (DrawIconEx lo deja dentado). Falso si no tiene transparencia de 32 bits.
-    unsafe fn smooth(&self, h: HICON, x: i32, y: i32, n: i32) -> bool {
+    unsafe fn smooth(&self, h: HICON, x: i32, y: i32, n: i32, gray: bool) -> bool {
         let mut ii: ICONINFO = zeroed();
         if GetIconInfo(h, &mut ii) == 0 { return false }
         let mut b: BITMAP = zeroed();
@@ -225,6 +239,15 @@ impl Painter {
             bi.bmiHeader.biBitCount = 32;
             let mut px = vec![0u32; (b.bmWidth * b.bmHeight) as usize];
             GetDIBits(self.dc, ii.hbmColor, 0, b.bmHeight as u32, px.as_mut_ptr() as *mut _, &mut bi, DIB_RGB_COLORS);
+            // Iconos antiguos sin canal alfa: la transparencia está en la máscara. Solo hace falta para el gris,
+            // porque en color los pinta bien DrawIconEx.
+            if gray && !px.iter().any(|p| p >> 24 != 0) && !ii.hbmMask.is_null() {
+                let mut mask = vec![0u32; px.len()];
+                if GetDIBits(self.dc, ii.hbmMask, 0, b.bmHeight as u32, mask.as_mut_ptr() as *mut _, &mut bi, DIB_RGB_COLORS) != 0 {
+                    for (p, m) in px.iter_mut().zip(&mask) { if m & 0xFF_FFFF == 0 { *p |= 0xFF00_0000 } }
+                }
+            }
+            if gray { for p in px.iter_mut() { *p = monochrome(*p) } }
             if px.iter().any(|p| p >> 24 != 0) {
                 const ARGB: i32 = 0x26200A;
                 let mut img: *mut GpBitmap = null_mut();
@@ -311,19 +334,21 @@ impl Painter {
         self.write(&d.clock, at(island.x + audio_w, clock_w), FG, self.text);
         self.hits.push((full(island.x + audio_w, clock_w), Hit::Clock));
 
-        // Izquierda: círculo de inicio, números de workspace, estilo de ventanas y dock de apps.
+        // Izquierda: logo de inicio, números de workspace, estilo de ventanas y dock de apps.
         let o = self.s(13);
-        let ring = Rect { x: self.s(9), y: (r.h - o) / 2, w: o, h: o };
-        self.ring(ring, self.s(3));
+        let logo = Rect { x: self.s(9), y: (r.h - o) / 2, w: o, h: o };
+        self.logo(logo);
         self.hits.push((full(0, self.s(30)), Hit::Start));
         let empty = vec![];
         let apps = |n: usize| d.apps.get(n).unwrap_or(&empty);
         let mut x = self.s(32);
-        for n in (0..10).filter(|n| *n < 5 || *n == active || !apps(*n).is_empty()) {
+        // `active` es el id del workspace visible; los números son los del bloque de este monitor.
+        let mine = workspace::range(workspace::block(active));
+        for n in mine.clone().filter(|n| workspace::local(*n) < 5 || *n == active || !apps(*n).is_empty()) {
             let digit = at(x, cell);
             if n == active { self.mark(digit, r.h, 8, CYAN) }
             let c = if n == active { CYAN } else if apps(n).is_empty() { DIM } else { FG };
-            self.write(&((n + 1) % 10).to_string(), digit, c, self.text);
+            self.write(&((workspace::local(n) + 1) % 10).to_string(), digit, c, self.text);
             self.hits.push((full(x, cell), Hit::Ws(n)));
             x += cell;
         }
@@ -331,7 +356,7 @@ impl Painter {
         self.style(d.styles.get(active).copied().unwrap_or_default(), at(x, cell));
         self.hits.push((full(x, cell), Hit::Style(active)));
         x += cell + self.s(6);
-        let dock: Vec<(usize, Win, isize)> = (0..10).flat_map(|n| apps(n).iter().map(move |a| (n, a.0, a.1)))
+        let dock: Vec<(usize, Win, isize)> = mine.flat_map(|n| apps(n).iter().map(move |a| (n, a.0, a.1)))
             .chain(d.minimized.iter().map(|a| (usize::MAX, a.0, a.1))).collect();
         let step = self.s(ICON.load(Relaxed) + 8);
         let room = ((island.x - self.s(8) - x - self.s(4)) / step).max(0) as usize;
@@ -339,7 +364,8 @@ impl Painter {
         x += self.s(2);
         for (n, win, icon) in dock {
             let c = full(x, step);
-            self.icon(*icon, c);
+            // Las minimizadas, en gris: así se distinguen de un vistazo de las abiertas.
+            self.icon_at(*icon, c, ICON.load(Relaxed), *n == usize::MAX);
             // Raya: la activa. Punto: las demás del workspace en pantalla.
             let mark = if *win == d.focused { Some((8, CYAN)) } else if *n == active { Some((3, DIM)) } else { None };
             if let Some((w, color)) = mark { self.mark(c, r.h, w, color) }
@@ -379,7 +405,7 @@ impl Painter {
         let mut x = right - self.s(6);
         for i in icons.iter().take(fit) {
             x -= cell;
-            self.icon_at(i.icon, full(x, cell), small);
+            self.icon_at(i.icon, full(x, cell), small, false);
             self.hits.push((full(x, cell), Hit::Tray(i.hwnd, i.id)));
         }
         if icons.len() > fit && room > 0 {
@@ -436,7 +462,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         WM_LBUTTONUP => match over() {
             Some(Hit::Start) => act("launcher", ""),
-            Some(Hit::Ws(n)) => act("workspace", &(n + 1).to_string()),
+            Some(Hit::Ws(n)) => act("workspace", &format!("id:{n}")),
             Some(Hit::Style(n)) => act("windowstyle", &format!("next {n}")),
             Some(Hit::App(a)) => push(Ev::Goto(a)),
             Some(Hit::Play) => audio::toggle_play(),
@@ -470,4 +496,18 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         _ => return DefWindowProcW(w, m, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimizadas_en_gris() {
+        let p = monochrome(0xFF_FF0000);
+        let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
+        assert!(r == g && g == b, "sin color");
+        assert!(p >> 24 < 0xFF, "algo más apagada");
+        assert_eq!(monochrome(0) >> 24, 0, "lo transparente sigue transparente");
+    }
 }

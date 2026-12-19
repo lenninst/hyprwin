@@ -43,7 +43,8 @@ const COMMANDS: &[&str] = &["killactive", "togglefloating", "fullscreen", "toggl
     "movecurrentworkspacetomonitor", "cyclenext", "focusmonitor", "resizeactive", "togglegroup", "moveoutofgroup",
     "moveintogroup", "changegroupactive", "togglegaps", "toggletransparency", "togglebar", "exec", "browser", "webapp",
     "launchorfocus", "sendshortcut", "lock", "sysmenu", "keybindings", "editconfig", "reload", "exit",
-    "notifytime", "notifybattery", "windowstyle", "minimize", "launcher", "toggletitlebars", "movewindow", "resizewindow", "dumpbar"];
+    "notifytime", "notifybattery", "windowstyle", "minimize", "launcher", "toggletitlebars", "movewindow", "resizewindow", "dumpbar",
+    "movewindowtomonitor"];
 
 pub fn parse_mods(s: &str) -> Result<u8, String> {
     s.split(|c: char| c.is_whitespace() || c == '+' || c == '_').filter(|x| !x.is_empty()).try_fold(0, |m, x| {

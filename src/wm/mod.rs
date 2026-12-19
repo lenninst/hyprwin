@@ -7,36 +7,55 @@ mod taskbar;
 mod windows;
 mod workspaces;
 
-use crate::{app::Ev, domain::{config::{self, Config}, tree::*}, platform::{input, systray::{self, Click}, tray, win}, services::{apps, audio}, ui::{bar::{self, Bar}, glass, launcher}};
-use std::{collections::{HashMap, HashSet}, sync::atomic::Ordering::Relaxed, time::{Duration, Instant}};
+use crate::{app::Ev, domain::{config::{self, Config}, tree::*, workspace::{self as wsid, PER, SCRATCH}}, platform::{input, systray::{self, Click}, tray, win}, services::{apps, audio}, ui::{bar::{self, Bar}, cover::Cover, glass, launcher}};
+use std::{collections::{HashMap, HashSet}, ops::{Index, IndexMut}, sync::atomic::Ordering::Relaxed, time::{Duration, Instant}};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const SCRATCH: usize = 10;
+/// Cuánto espera una ventana nueva, invisible, a estar colocada y pintada antes de mostrarse.
+const REVEAL: Duration = Duration::from_millis(250);
 /// Punto que obliga a dividir (nunca a entrar en un grupo) colocando a la derecha/abajo.
 const FORCE_SPLIT: Option<(i32, i32)> = Some((i32::MAX, i32::MAX));
 
 #[derive(Default)]
-struct Workspace { tree: Tree, floating: Vec<Win>, full: Option<(Win, bool)>, last: Option<Win>, mon: usize, style: Style }
+struct Workspace { tree: Tree, floating: Vec<Win>, full: Option<(Win, bool)>, last: Option<Win>, style: Style }
 impl Workspace { fn empty(&self) -> bool { self.tree.first().is_none() && self.floating.is_empty() } }
+
+/// Todos los workspaces: los de cada monitor, por id (ver `domain::workspace`), y el scratchpad.
+#[derive(Default)]
+struct Spaces { list: Vec<Workspace>, scratch: Workspace }
+impl Index<usize> for Spaces {
+    type Output = Workspace;
+    fn index(&self, s: usize) -> &Workspace { if s == SCRATCH { &self.scratch } else { &self.list[s] } }
+}
+impl IndexMut<usize> for Spaces {
+    fn index_mut(&mut self, s: usize) -> &mut Workspace { if s == SCRATCH { &mut self.scratch } else { &mut self.list[s] } }
+}
 
 struct Info {
     /// `auto`: flota solo porque su workspace está en estilo ventanas; `free`: dónde estaba al flotar así.
     auto: bool, free: Option<Rect>,
     ws: usize, floating: bool, pinned: bool, top: bool, alpha: bool,
     orig: Rect, was_zoomed: bool, frect: Option<Rect>, target: Option<Rect>, shown: Instant,
+    /// Ventana nueva invisible hasta esta hora: así no se ve en blanco ni saltando hasta su hueco.
+    reveal: Option<Instant>,
 }
 struct Drag { win: Win, resize: bool, start: (i32, i32), last: (i32, i32), rect: Rect }
 enum Focus { None, Win(Win), Desktop }
 
 pub struct Wm {
-    ws: Vec<Workspace>, mons: Vec<win::Mon>, cur_mon: usize, prev: usize, scratch: bool,
+    ws: Spaces, mons: Vec<win::Mon>, cur_mon: usize, prev: usize, scratch: bool,
+    /// Nombre del monitor dueño de cada bloque de workspaces; un monitor conserva su bloque al reconectarse.
+    blocks: Vec<String>,
     info: HashMap<Win, Info>, hidden: HashMap<Win, Instant>, refused: HashSet<Win>,
     focused: Option<Win>, pending: Focus, want: Option<(Win, u8)>, want_desktop: u8, drag: Option<Drag>, hover: Win,
     gaps: bool, bar_hidden: bool, bar_on: bool, bars: Vec<Bar>, icons: HashMap<Win, isize>, origs: HashMap<Win, (Rect, bool)>, minimized: Vec<Win>,
     /// Área de trabajo que Windows daba a cada monitor (monitor, área) antes de ocultar su barra.
     areas: Vec<(Rect, Rect)>,
     /// Ventanas a las que quitamos el marco, con su estilo original.
-    bare: HashMap<Win, u32>, titles: bool, cfg: Config, only_class: Option<String>, pub quit: bool,
+    bare: HashMap<Win, u32>,
+    /// Tapas sobre ventanas nuevas que aún no se han pintado (ver `ui::cover`).
+    covers: HashMap<Win, Vec<Cover>>,
+    titles: bool, cfg: Config, only_class: Option<String>, pub quit: bool,
 }
 
 fn dir(s: &str) -> Option<Dir> {
@@ -46,9 +65,9 @@ fn dir(s: &str) -> Option<Dir> {
 impl Wm {
     pub fn new() -> Wm {
         let mut wm = Wm {
-            ws: (0..=SCRATCH).map(|_| Workspace::default()).collect(), mons: vec![], cur_mon: 0, prev: 0, scratch: false,
+            ws: Spaces::default(), mons: vec![], cur_mon: 0, prev: 0, scratch: false, blocks: vec![],
             info: HashMap::new(), hidden: HashMap::new(), refused: HashSet::new(), focused: None, pending: Focus::None, want: None, want_desktop: 0,
-            drag: None, hover: 0, gaps: true, bar_hidden: false, bar_on: false, bars: vec![], icons: HashMap::new(), origs: HashMap::new(), minimized: vec![], areas: vec![], bare: HashMap::new(), titles: false, cfg: config::load(),
+            drag: None, hover: 0, gaps: true, bar_hidden: false, bar_on: false, bars: vec![], icons: HashMap::new(), origs: HashMap::new(), minimized: vec![], areas: vec![], bare: HashMap::new(), covers: HashMap::new(), titles: false, cfg: config::load(),
             only_class: std::env::var("HYPRWIN_ONLY_CLASS").ok(), quit: false,
         };
         wm.use_config();
@@ -85,7 +104,16 @@ impl Wm {
     // ---------- Consultas
 
     fn shown(&self) -> Vec<usize> { self.mons.iter().map(|m| m.ws).chain(self.scratch.then_some(SCRATCH)).collect() }
-    fn mon_of(&self, s: usize) -> usize { if s == SCRATCH { self.cur_mon } else { self.ws[s].mon.min(self.mons.len() - 1) } }
+    /// Monitor en el que se ve un workspace.
+    fn mon_of(&self, s: usize) -> usize {
+        if s == SCRATCH { return self.cur_mon }
+        let name = &self.blocks[wsid::block(s)];
+        self.mons.iter().position(|m| &m.name == name).unwrap_or(self.cur_mon)
+    }
+    /// Bloque de workspaces de un monitor.
+    fn block_of(&self, m: usize) -> usize { self.blocks.iter().position(|b| *b == self.mons[m].name).unwrap_or(0) }
+    /// El workspace `n` (desde 0) del monitor `m`.
+    fn ws_on(&self, m: usize, n: usize) -> usize { wsid::id(self.block_of(m), n) }
     fn work(&self, s: usize) -> Rect {
         let i = self.mon_of(s);
         let r = if self.bar_hidden { self.mons[i].full } else { self.mons[i].work };
@@ -100,8 +128,13 @@ impl Wm {
     }
     fn cur(&self) -> usize {
         let shown = self.shown();
-        self.focused.and_then(|w| self.info.get(&w)).map(|i| i.ws).filter(|s| shown.contains(s))
+        self.focused.and_then(|w| self.info.get(&w)).map(|i| i.ws).filter(|s| shown.contains(s) && (*s == SCRATCH || self.mon_of(*s) == self.cur_mon))
             .unwrap_or(if self.scratch { SCRATCH } else { self.mons[self.cur_mon].ws })
+    }
+    /// Ventanas de un workspace: primero las colocadas, después las sueltas.
+    fn members(&self, s: usize) -> Vec<Win> {
+        let ws = &self.ws[s];
+        ws.tree.layout(Rect::default()).iter().map(|x| x.0).chain(ws.floating.iter().copied()).collect()
     }
     fn contains(&self, s: usize, w: Win) -> bool { self.info.get(&w).is_some_and(|i| i.ws == s) }
     fn active(&self) -> Option<Win> { self.focused.filter(|w| self.info.contains_key(w)) }
@@ -134,6 +167,7 @@ impl Wm {
     }
 
     pub fn cleanup(&mut self) {
+        self.reveal(true);
         self.bars.clear();
         systray::enable(false);
         if self.bar_hidden { for t in win::taskbars() { win::show(t, true) } }

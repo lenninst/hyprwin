@@ -21,6 +21,12 @@ pub fn restore_hidden() {
             if let [x, y, w, h] = v[..] { win::set_work(tree::Rect { x, y, w, h }) }
             continue;
         }
+        // Ventana nueva que esperaba invisible a mostrarse.
+        if let Some(a) = l.strip_prefix("alpha ") {
+            let v: Vec<i64> = a.split(' ').filter_map(|x| x.parse().ok()).collect();
+            if let [w, p] = v[..] { if win::exists(w as isize) && win::pid(w as isize) as i64 == p { win::alpha(w as isize, None) } }
+            continue;
+        }
         if let Some(a) = l.strip_prefix("frame ") {
             let v: Vec<i64> = a.split(' ').filter_map(|x| x.parse().ok()).collect();
             if let [w, p, st] = v[..] { if win::exists(w as isize) && win::pid(w as isize) as i64 == p { win::frame(w as isize, Some(st as u32)) } }

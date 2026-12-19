@@ -6,7 +6,7 @@ Los atajos y el tiling de Hyprland/Omarchy en Windows 11, en un solo `.exe` escr
 - Gaps y borde de color en la ventana activa
 - Panel de aplicaciones propio con buscador, en la tecla Windows
 - Barra superior con workspaces, dock de apps abiertas, isla de audio, bandeja, red, volumen y batería
-- 10 workspaces, scratchpad, ventanas flotantes, fijas y grupos
+- 10 workspaces por monitor, scratchpad, ventanas flotantes, fijas y grupos
 - Super + arrastrar mueve, Super + clic derecho redimensiona, el foco sigue al ratón
 - Configuración con la sintaxis de `hyprland.conf`
 
@@ -23,10 +23,10 @@ se usa siempre la de Windows. La barra es de cristal: desenfoca el fondo de pant
 
 | En la barra | Acción |
 |---|---|
-| Círculo | Panel de aplicaciones |
+| Cuadrado lavanda | Panel de aplicaciones |
 | Número | Ir al workspace |
 | Dibujo tras los números | Cambiar el estilo de ventanas |
-| Icono de app | Ir a la ventana (clic central la cierra). Raya: activa; punto: en este workspace |
+| Icono de app | Ir a la ventana (clic central la cierra). Raya: activa; punto: en este workspace; en gris: minimizada |
 | Espectro de audio | Ir a lo que suena; si hay varias fuentes, elegir en una lista |
 | ⏸ / ▶ de la isla | Pausar todo lo que suena y reanudarlo. Sale si la app lo permite (navegador, Spotify; no un DAW o un juego) |
 | Altavoz de la isla | Silenciar el equipo |
@@ -43,11 +43,32 @@ En tiling y rejilla las ventanas van sin barra de título, como en Hyprland; `Su
 oculta y `Super + H` minimiza. Las apps que dibujan su propia barra (navegadores, Electron, Bitwig, Bloc de notas)
 no cambian. Si alguna se ve mal sin ella: `windowrule = titlebar, exe:nombre.exe`.
 
+Los diálogos, avisos, instaladores, ventanas secundarias de una app y las ventanas pequeñas flotan solas
+en lugar de ocupar un hueco del tiling. Si alguna debería ir colocada: `windowrule = tile, exe:nombre.exe`.
+
 `Super + K` muestra la lista completa de atajos.
+
+## Varios monitores
+
+Cada monitor tiene sus propios workspaces del 1 al 10, y su barra muestra solo los suyos. `Super + 1..0` y
+`Super + Shift + 1..0` actúan sobre el monitor activo: el de la ventana con foco o, si está vacío, el que tiene
+el ratón o donde hiciste clic. El scratchpad es uno solo y aparece en el monitor activo.
+
+| Atajo | Acción |
+|---|---|
+| `Super + flechas` | Mover el foco; en el borde salta al monitor de al lado |
+| `Super + Shift + flechas` | Intercambiar ventanas; en el borde pasa la ventana al otro monitor, aunque esté vacío |
+| `Super + Ctrl + Alt + flechas` | Llevar la ventana al monitor en esa dirección |
+| `Super + Shift + Alt + flechas` | Llevar todo el workspace al mismo número del otro monitor |
+| `Ctrl + Alt + Tab` | Monitor siguiente |
+
+Las apps nuevas y el panel de aplicaciones se abren en el monitor que tiene el ratón.
+Si desconectas un monitor, sus ventanas pasan al mismo número de workspace del primero.
+Con `Super + arrastrar` también se puede soltar una ventana en otro monitor.
 
 ## Panel de aplicaciones
 
-Se abre y se cierra con la tecla **Windows** sola, con `Super + Espacio` o con el círculo de la barra.
+Se abre y se cierra con la tecla **Windows** sola, con `Super + Espacio` o con el cuadrado lavanda de la barra.
 Escribe para buscar (sin acentos, por iniciales o con letras sueltas), `Intro` abre y `Ctrl + Shift + Intro` abre
 como administrador. Las flechas, `Tab` y `AvPág` mueven; `Esc` borra lo escrito y después cierra. Si nada coincide,
 `Intro` lo busca en Internet (DuckDuckGo). Manuales y desinstaladores no salen en la cuadrícula, solo al buscarlos.
@@ -65,6 +86,8 @@ La configuración está en `%USERPROFILE%\.config\hyprwin\hyprwin.conf`; los err
 - **Super + L** siempre bloquea Windows: el sistema no deja capturarlo. `Ctrl + Alt + Supr` tampoco.
 - **Ventanas de administrador**: ni se organizan ni reciben atajos mientras tienen el foco, salvo que
   ejecutes hyprwin como administrador.
+- **Avisos de permiso de administrador (UAC)**: si la app que lo pide no está en primer plano, Windows lo aplaza
+  en un botón parpadeante de su barra de tareas, que hyprwin oculta. hyprwin lo detecta y lo saca al frente.
 - **Panel con una ventana de administrador delante**: la tecla Windows abre el menú Inicio normal, por lo mismo.
 - Sin equivalente: `pseudo`, `Super + Ctrl + F`, temas, escalado de monitor, dictado y recordatorios.
 - No uses a la vez otro gestor de ventanas (GlazeWM, komorebi, FancyZones).
