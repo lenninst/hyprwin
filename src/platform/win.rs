@@ -1,5 +1,5 @@
 //! Envoltorios finos sobre Win32.
-use crate::tree::{Rect, Win};
+use crate::{app::{push, Ev}, domain::tree::{Rect, Win}};
 use std::{ffi::c_void, mem::{size_of, zeroed}, ptr::{null, null_mut}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{Com::*, Threading::*},
     UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
@@ -13,7 +13,7 @@ pub fn from_wide(b: &[u16]) -> String { String::from_utf16_lossy(&b[..b.iter().p
 
 pub fn log(s: impl AsRef<str>) {
     use std::io::Write;
-    let p = crate::config::dir().join("hyprwin.log");
+    let p = crate::domain::config::dir().join("hyprwin.log");
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 1_000_000) { let _ = std::fs::remove_file(&p); }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{}", s.as_ref()); }
 }
@@ -263,7 +263,7 @@ pub fn run(file: &str, args: &str) {
         let r = ShellExecuteW(null_mut(), null(), wide(&f).as_ptr(), wide(&a).as_ptr(), home.as_ptr(), SW_SHOWNORMAL) as isize;
         if r <= 32 {
             log(format!("no pude abrir '{f} {a}' (código {r})"));
-            crate::push(crate::Ev::Notify(format!("No pude abrir: {f}")));
+            push(Ev::Notify(format!("No pude abrir: {f}")));
         }
         CoUninitialize();
     });
@@ -276,7 +276,7 @@ pub fn open(verb: &'static str, target: &str, name: &str) {
         let home = wide(&std::env::var("USERPROFILE").unwrap_or_default());
         let r = ShellExecuteW(null_mut(), wide(verb).as_ptr(), t.as_ptr(), null(), home.as_ptr(), SW_SHOWNORMAL) as isize;
         // 5: el usuario dijo que no al permiso de administrador.
-        if r <= 32 && r != 5 { log(format!("no pude abrir {n} (código {r})")); crate::push(crate::Ev::Notify(format!("No pude abrir {n}"))) }
+        if r <= 32 && r != 5 { log(format!("no pude abrir {n} (código {r})")); push(Ev::Notify(format!("No pude abrir {n}"))) }
         CoUninitialize();
     });
 }

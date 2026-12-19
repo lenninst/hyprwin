@@ -1,5 +1,5 @@
 //! Barra superior: workspaces con sus apps, isla de audio y reloj, bandeja y estado. Una por monitor.
-use crate::{audio::{self, Media}, glass, input, push, systray::{self, Click}, tree::{Rect, Style, Win}, win::wide, Ev};
+use crate::{app::{push, Ev}, domain::tree::{Rect, Style, Win}, platform::{input, systray::{self, Click}, win::wide}, services::audio::{self, Media}, ui::glass};
 use std::{collections::HashMap, mem::{size_of, zeroed}, ptr::{null, null_mut}, result::Result::Ok, sync::{atomic::{AtomicI32, Ordering::Relaxed}, LazyLock, Mutex, Once}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, System::{LibraryLoader::GetModuleHandleW, Power::*, SystemInformation::GetLocalTime},
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*}};
@@ -68,7 +68,7 @@ pub fn invalidate_spectrum() {
 pub fn dump() -> String {
     let zones: String = HITS.lock().map(|h| h.values().flatten().map(|(r, k)| format!("{k:?}|{}|{}|{}|{}\n", r.x, r.y, r.w, r.h)).collect()).unwrap_or_default();
     let a = audio::status();
-    let zones = zones + &crate::launcher::dump();
+    let zones = zones + &crate::ui::launcher::dump();
     let zones = format!("{zones}Audio:{:?}:{}|0|0|0|0\n", a.media, if a.muted { "mudo" } else { "suena" });
     a.sources.iter().fold(zones, |z, s| z + &format!("Suena:{}|0|0|0|0\n", s.name))
 }
@@ -407,7 +407,7 @@ unsafe fn paint(w: HWND) {
     let face = FACE.lock().map(|f| f.clone()).unwrap_or_default();
     let mut p = Painter { w, dc, g, text: Painter::font(w, &face, px, WEIGHT.load(Relaxed)), glyph: Painter::font(w, "Segoe Fluent Icons", px + 1, 400), hits: vec![] };
     // A 30 fps solo se redibuja el espectro.
-    let dirty = crate::win::conv(ps.rcPaint);
+    let dirty = crate::platform::win::conv(ps.rcPaint);
     let known = SPECTRUM.lock().ok().and_then(|s| s.get(&(w as isize)).copied());
     let whole = Rect { x: 0, y: 0, w: r.right, h: r.bottom };
     if let Some((s, island)) = known.filter(|k| k.0 == dirty) { p.back(whole); p.pill(island, p.s(7)); p.spectrum(s) } else {
@@ -457,7 +457,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             Some(Hit::Net) => act("exec", "ms-settings:network"),
             _ => push(Ev::TrayMenu),
         },
-        WM_MBUTTONUP => if let Some(Hit::App(a)) = over() { crate::win::close(a) },
+        WM_MBUTTONUP => if let Some(Hit::App(a)) = over() { crate::platform::win::close(a) },
         WM_MOUSEWHEEL => {
             let up = (wp >> 16) as u16 as i16 > 0;
             let mut p = POINT { x: lp as u16 as i16 as i32, y: (lp >> 16) as u16 as i16 as i32 };

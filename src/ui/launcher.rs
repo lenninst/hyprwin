@@ -1,5 +1,5 @@
 //! Panel de aplicaciones: cristal, buscador y cuadrícula. Se abre con la tecla Windows.
-use crate::{apps::{self, App, Icon, Kind}, bar, glass, push, tree::{Rect, Win}, win::{self, wide}, Ev};
+use crate::{app::{push, Ev}, domain::tree::{Rect, Win}, platform::win::{self, wide}, services::apps::{self, App, Icon, Kind}, ui::{bar, glass}};
 use std::result::Result::Ok;
 use std::{mem::{size_of, zeroed}, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering::Relaxed}, Mutex}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, System::LibraryLoader::GetModuleHandleW,

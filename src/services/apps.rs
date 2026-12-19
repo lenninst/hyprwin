@@ -1,5 +1,5 @@
 //! Catálogo de aplicaciones instaladas (las del menú Inicio), con iconos, uso y búsqueda.
-use crate::{config, launcher, win};
+use crate::{domain::config, platform::win, ui::launcher};
 use std::{collections::HashMap, mem::{size_of, zeroed}, ptr::null_mut, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::{Duration, Instant}};
 use windows::{core::{Interface, HSTRING}, Win32::{Foundation::SIZE, System::Com::*, UI::Shell::*}};
 use windows_sys::Win32::Graphics::Gdi::*;

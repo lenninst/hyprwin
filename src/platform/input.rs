@@ -1,5 +1,5 @@
 //! Hooks de teclado y ratón, en su propio hilo para no frenar nunca la entrada.
-use crate::{config::*, push, win::MAGIC, Ev};
+use crate::{app::{push, Ev}, domain::config::*, platform::win::MAGIC};
 use std::{mem::{size_of, zeroed}, ptr::null_mut, sync::{atomic::{AtomicBool, AtomicI32, Ordering::Relaxed}, Mutex, RwLock}};
 use windows_sys::Win32::{Foundation::*, System::LibraryLoader::GetModuleHandleW, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -142,7 +142,7 @@ pub fn start() {
         let a = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), inst, 0);
         let b = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), inst, 0);
         if a.is_null() || b.is_null() {
-            crate::win::log("no pude instalar los hooks de teclado/ratón");
+            crate::platform::win::log("no pude instalar los hooks de teclado/ratón");
             push(Ev::Notify("No pude capturar el teclado o el ratón".into()));
         }
         let mut msg: MSG = zeroed();

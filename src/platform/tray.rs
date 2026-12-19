@@ -1,5 +1,5 @@
 //! Icono de bandeja (muestra el workspace actual), avisos, menús y arranque con Windows.
-use crate::{config, input, main_hwnd, win::{self, wide}};
+use crate::{app::main_hwnd, domain::config, platform::{input, win::{self, wide}}};
 use std::{mem::{size_of, zeroed}, ptr::{null, null_mut}, sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering::Relaxed}};
 use windows_sys::Win32::{Foundation::*, System::{Power::*, Registry::*, Shutdown::LockWorkStation, SystemInformation::GetLocalTime},
     UI::{Shell::*, WindowsAndMessaging::*}};

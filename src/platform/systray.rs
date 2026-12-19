@@ -2,7 +2,7 @@
 //! Las apps mandan sus iconos a la primera ventana de clase "Shell_TrayWnd". Ponemos una nuestra
 //! delante, tomamos nota y reenviamos todo a la de Windows, que sigue funcionando igual.
 //! Va en su propio hilo: el Explorador puede tardar segundos en contestar y no debe frenar lo demás.
-use crate::{bar, main_hwnd, tree::Win, win::{self, wide}};
+use crate::{app::main_hwnd, domain::tree::Win, platform::win::{self, wide}, ui::bar};
 use std::{mem::zeroed, ptr::{null, null_mut}, sync::{atomic::{AtomicIsize, Ordering::Relaxed}, mpsc, Mutex}};
 use windows_sys::Win32::{Foundation::*, System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW}, UI::WindowsAndMessaging::*};
 

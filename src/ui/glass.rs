@@ -1,6 +1,6 @@
 //! Fondo de cristal de la barra: el fondo de pantalla que hay detrás, desenfocado, con brillo en los bordes.
 //! Se calcula aquí y no con el desenfoque de Windows, que desaparece si los efectos de transparencia están apagados.
-use crate::{bar, tree::Rect, win::{self, wide}};
+use crate::{domain::tree::Rect, platform::win::{self, wide}, ui::bar};
 use std::{collections::HashMap, mem::{size_of, zeroed}, ptr::{null, null_mut}, sync::{atomic::{AtomicU8, Ordering::Relaxed}, mpsc::{channel, Sender}, Arc, LazyLock, Mutex}, time::Duration};
 use windows_sys::Win32::{Graphics::Gdi::*, Storage::Xps::PrintWindow, UI::WindowsAndMessaging::*};
 

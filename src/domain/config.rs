@@ -1,7 +1,7 @@
 //! Parser con la sintaxis de hyprland.conf (bind, bindd, binde, $variables...).
 use std::{collections::HashMap, path::PathBuf};
 
-pub const DEFAULT: &str = include_str!("../hyprwin.conf");
+pub const DEFAULT: &str = include_str!("../../hyprwin.conf");
 pub const SUPER: u8 = 1;
 pub const CTRL: u8 = 2;
 pub const SHIFT: u8 = 4;

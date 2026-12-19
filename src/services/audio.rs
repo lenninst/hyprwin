@@ -1,5 +1,5 @@
 //! Hilo de estado: espectro de lo que suena, qué apps lo producen, volumen y red.
-use crate::{bar, win};
+use crate::{platform::win, ui::bar};
 use std::{collections::{HashMap, HashSet}, f32::consts::PI, sync::{atomic::{AtomicBool, AtomicU8, Ordering::Relaxed}, Mutex, Once}, time::{Duration, Instant}};
 use windows::{core::Interface, Media::Control::*, Win32::{Media::Audio::{Endpoints::*, *}, System::Com::*}};
 
