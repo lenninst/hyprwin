@@ -1,6 +1,8 @@
 # Arquitectura
 
-hyprwin es un único binario organizado en capas. Cada capa solo debería usar las que están por debajo.
+hyprwin es un binario organizado en capas. Cada capa solo debería usar las que están por debajo.
+Aparte va `hyprwin-agents`, el panel de terminal de sesiones de Claude Code (`src/bin/hyprwin-agents/`):
+no comparte código con hyprwin y solo le habla con `dispatch` (`focuswindow pid:N`).
 
 ```
 src/
@@ -21,7 +23,8 @@ src/
 ├── ui/                Ventanas que pintamos: `bar`, `launcher`, `glass`, `cover` (tapa de ventanas nuevas).
 ├── services/          Hilos con estado propio: `audio`, `apps` (apps instaladas).
 ├── platform/          Win32: `win` (ventanas), `input` (hooks), `tray`, `systray`.
-└── domain/            Lógica pura y testeable: `tree` (tiling), `config` (parser).
+├── domain/            Lógica pura y testeable: `tree` (tiling), `config` (parser).
+└── bin/hyprwin-agents/  Panel TUI: `data` (lee ~/.claude), `price`, `clock`, `term` (consola), `host`.
 ```
 
 ## Reglas

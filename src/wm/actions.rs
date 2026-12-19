@@ -34,6 +34,16 @@ impl Wm {
                 let l = b.to_lowercase();
                 if ["chrome", "msedge", "brave", "vivaldi", "chromium"].iter().any(|x| l.contains(x)) { win::run(&b, &format!("--app={arg}")) } else { win::run(arg, "") }
             }
+            // Como en Hyprland: `pid:N` o `class:programa.exe`.
+            "focuswindow" => {
+                let a = arg.trim();
+                let hit = |w: Win| match a.split_once(':') {
+                    Some(("pid", n)) => n.trim().parse() == Ok(win::pid(w)),
+                    Some(("class", e)) => win::exe(w) == e.trim().to_lowercase(),
+                    _ => false,
+                };
+                if let Some(w) = self.info.keys().copied().find(|w| hit(*w)) { self.goto(w) }
+            }
             "launchorfocus" => {
                 let (exe, c) = win::split_cmd(arg);
                 match self.info.keys().copied().find(|w| win::exe(*w) == exe.to_lowercase()) { Some(w) => self.goto(w), None => self.exec(c) }

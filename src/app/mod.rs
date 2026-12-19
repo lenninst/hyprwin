@@ -56,6 +56,12 @@ pub fn run() {
     let _ = std::fs::create_dir_all(config::dir());
     guard::restore_hidden();
     std::panic::set_hook(Box::new(|i| win::log(format!("fallo interno: {i}"))));
+    // Los programas que lancemos encuentran nuestros otros ejecutables (p. ej. hyprwin-agents).
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let joined = std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&path))).unwrap_or(path);
+        std::env::set_var("PATH", joined);
+    }
 
     unsafe {
         let inst = GetModuleHandleW(null());

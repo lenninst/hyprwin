@@ -81,6 +81,21 @@ La configuración está en `%USERPROFILE%\.config\hyprwin\hyprwin.conf`; los err
     hyprwin dispatch workspace 3
     hyprwin dispatch reload
 
+## Panel de agentes
+
+`Super + Ctrl + I` abre en la terminal un panel con tus sesiones de Claude Code (las de la app de Claude,
+Zed o la terminal) y lo que consumen. Lee `~/.claude` y se actualiza solo cada 2 segundos.
+
+- **Sesiones**: estado (trabajando, pide permiso, te espera, en pausa o cerrada), proyecto, modelo, última
+  actividad, tokens y coste. Debajo, el detalle de la elegida: carpeta, tokens por tipo y último mensaje.
+- **Consumo**: últimas 5 horas, hoy, 7 y 30 días, por modelo y una barra por día.
+
+`↑↓` o `j k` eligen, `Intro` lleva a la ventana donde corre la sesión, `e` abre su carpeta, `Tab` cambia de
+vista, `r` recarga y `q` sale. El coste es lo que costaría con los precios de la API de Anthropic; con un plan
+de suscripción no es lo que pagas, pero sirve para comparar sesiones.
+
+Desde fuera también funciona `hyprwin dispatch focuswindow pid:1234` (o `class:programa.exe`).
+
 ## Límites
 
 - **Super + L** siempre bloquea Windows: el sistema no deja capturarlo. `Ctrl + Alt + Supr` tampoco.
