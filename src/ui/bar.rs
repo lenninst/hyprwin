@@ -6,9 +6,8 @@ use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, System::
 
 // Colores RRGGBB: Tokyo Night de Omarchy y el degradado de Hyprland.
 const BG: u32 = 0x16161E;
-/// Isla: cristal más oscuro con borde de luz (AARRGGBB).
+/// Isla: cristal más oscuro, sin borde (AARRGGBB).
 const PILL: u32 = 0x7010101C;
-const EDGE: u32 = 0x48FFFFFF;
 const FG: u32 = 0xE4E8FB;
 const DIM: u32 = 0x8C94B8;
 const CYAN: u32 = 0x33CCFF;
@@ -156,7 +155,7 @@ impl Painter {
         FillRect(self.dc, &to_rect(r), b);
         DeleteObject(b);
     }
-    /// Burbuja de cristal: relleno translúcido y borde de luz, más intenso arriba.
+    /// Burbuja de cristal: relleno translúcido con esquinas redondeadas, sin contorno.
     unsafe fn pill(&self, r: Rect, radius: i32) {
         let (x, y, w, h) = (r.x as f32, r.y as f32, r.w as f32 - 1.0, r.h as f32 - 1.0);
         let d = (radius as f32 * 2.0).min(w).min(h);
@@ -164,16 +163,9 @@ impl Painter {
         GdipCreatePath(FillModeAlternate, &mut path);
         for (px, py, start) in [(x, y, 180.0), (x + w - d, y, 270.0), (x + w - d, y + h - d, 0.0), (x, y + h - d, 90.0)] { GdipAddPathArc(path, px, py, d, d, start, 90.0); }
         GdipClosePathFigure(path);
-        let area = RectF { X: x - 1.0, Y: y - 1.0, Width: w + 2.0, Height: h + 2.0 };
-        let (mut body, mut light): (*mut GpSolidFill, *mut GpLineGradient) = (null_mut(), null_mut());
+        let mut body: *mut GpSolidFill = null_mut();
         GdipCreateSolidFill(PILL, &mut body);
         GdipFillPath(self.g, body as *mut GpBrush, path);
-        GdipCreateLineBrushFromRect(&area, EDGE, EDGE & 0xFF_FFFF | 0x1400_0000, LinearGradientModeVertical, WrapModeTileFlipXY, &mut light);
-        let mut pen: *mut GpPen = null_mut();
-        GdipCreatePen2(light as *mut GpBrush, 1.0, UnitPixel, &mut pen);
-        GdipDrawPath(self.g, pen, path);
-        GdipDeletePen(pen);
-        GdipDeleteBrush(light as *mut GpBrush);
         GdipDeleteBrush(body as *mut GpBrush);
         GdipDeletePath(path);
         GdipFlush(self.g, FlushIntentionSync);
@@ -206,7 +198,11 @@ impl Painter {
     unsafe fn write(&self, s: &str, r: Rect, c: u32, f: HFONT) {
         let old = SelectObject(self.dc, f);
         SetTextColor(self.dc, (c & 0xFF) << 16 | c & 0xFF00 | c >> 16);
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut to_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        // DT_VCENTER centra la caja de la letra, no lo que se ve: el texto queda 1 px bajo
+        // (reserva sitio para los descendentes) y los iconos de Segoe Fluent, 1 px alto.
+        let dy = if f == self.glyph { self.s(1) } else { -self.s(1) };
+        let mut rc = to_rect(Rect { y: r.y + dy, ..r });
+        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(self.dc, old);
     }
     unsafe fn width(&self, s: &str) -> i32 {
@@ -301,7 +297,7 @@ impl Painter {
     unsafe fn all(&mut self, r: Rect, active: usize) -> Option<(Rect, Rect)> {
         let d = DATA.lock().map(|d| d.clone()).unwrap_or_default();
         let a = audio::status();
-        let (top, ph, rad, cell) = (self.s(3), r.h - self.s(6), self.s(7), self.s(20));
+        let (top, ph, rad, cell) = (self.s(3), r.h - self.s(6), self.s(5), self.s(20));
         let at = |x: i32, w: i32| Rect { x, y: top, w, h: ph };
         let full = |x: i32, w: i32| Rect { x, y: 0, w, h: r.h };
         self.back(r);
@@ -335,8 +331,9 @@ impl Painter {
         self.hits.push((full(island.x + audio_w, clock_w), Hit::Clock));
 
         // Izquierda: logo de inicio, números de workspace, estilo de ventanas y dock de apps.
-        let o = self.s(13);
-        let logo = Rect { x: self.s(9), y: (r.h - o) / 2, w: o, h: o };
+        // Logo de 10 px centrado donde antes iba el de 13 (x = 9 + 13/2).
+        let o = self.s(10);
+        let logo = Rect { x: self.s(16) - o / 2, y: (r.h - o) / 2, w: o, h: o };
         self.logo(logo);
         self.hits.push((full(0, self.s(30)), Hit::Start));
         let empty = vec![];

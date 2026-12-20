@@ -37,6 +37,7 @@ se usa siempre la de Windows. La barra es de cristal: desenfoca el fondo de pant
 | Clic derecho en lo demás | Menú de hyprwin |
 
 `Super + Shift + J` cambia el estilo del workspace: tiling, rejilla o ventanas sueltas como en Windows.
+Los workspaces empiezan con ventanas sueltas; para empezar en tiling, pon `default_style = dwindle` (o `grid`).
 En este último el foco no sigue al ratón, porque traería al frente cada ventana que cruzaras.
 
 En tiling y rejilla las ventanas van sin barra de título, como en Hyprland; `Super + Shift + H` las muestra u

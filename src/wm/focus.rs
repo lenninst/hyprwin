@@ -70,9 +70,20 @@ impl Wm {
         let m = self.mon_at(p);
         if m != self.cur_mon && !self.scratch && !self.info.contains_key(&w) && self.ws[self.mons[m].ws].empty() { self.enter_monitor(m) }
         if w == self.hover { return }
+        // Si hay un menú abierto, no damos la ventana por visitada: al cerrarse el menú,
+        // el siguiente movimiento dentro de ella le dará el foco.
+        if !self.may_steal() { return }
         self.hover = w;
         // Entre ventanas sueltas, enfocar las trae al frente: hacerlo al pasar el ratón sería un baile.
         let busy = input::down(1) || input::down(2) || self.info.get(&w).is_some_and(|i| self.ws[i.ws].style == Style::Float);
-        if !busy && self.info.contains_key(&w) && self.focused != Some(w) && self.info.contains_key(&win::foreground()) { self.focus(w) }
+        if !busy && self.info.contains_key(&w) && self.focused != Some(w) { self.focus(w) }
+    }
+
+    /// ¿Puede el ratón quitarle el foco a lo que lo tiene? Sí a nuestras ventanas, al escritorio y a la
+    /// barra; no a menús, al Inicio ni a otras ventanas emergentes, que se cerrarían al pasar por encima.
+    fn may_steal(&self) -> bool {
+        let fg = win::foreground();
+        fg == 0 || self.info.contains_key(&fg) || self.hidden.contains_key(&fg)
+            || ["Progman", "WorkerW", "HyprwinBar"].contains(&win::class(fg).as_str())
     }
 }

@@ -110,7 +110,8 @@ impl Wm {
             let name = self.mons[m].name.clone();
             let b = self.blocks.iter().position(|x| *x == name).unwrap_or_else(|| {
                 self.blocks.push(name.clone());
-                self.ws.list.extend((0..PER).map(|_| Workspace::default()));
+                let style = self.cfg.default_style;
+                self.ws.list.extend((0..PER).map(|_| Workspace { style, ..Default::default() }));
                 self.blocks.len() - 1
             });
             self.mons[m].ws = old.iter().find(|o| o.name == name).map_or(wsid::id(b, 0), |o| o.ws);

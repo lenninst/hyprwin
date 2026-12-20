@@ -110,7 +110,8 @@ fn glass(px: &[u32], o: Rect, b: Rect, tint: f32) -> Vec<u32> {
     for y in 0..h {
         let t = y as f32 / (h - 1).max(1) as f32;
         let sy = ((t + t.powi(4) * 1.6) * (h - 1) as f32) as usize;
-        let shine = (1.0 - t * 2.0).max(0.0) * 0.07 + if y == 0 { 0.16 } else { 0.0 } + if y == h - 1 { 0.14 } else { 0.0 };
+        // Brillo suave arriba, sin filas de luz en los bordes.
+        let shine = (1.0 - t * 2.0).max(0.0) * 0.07;
         let shine = shine * (1.0 - tint).min(0.6) / 0.6;
         for x in 0..w {
             let p = v[sy.min(tall - 1) * w + x];
